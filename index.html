@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1D Motion Simulator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b2430;--mute:#5d6b7c;--line:#d9dee5;--sim:#2563eb;--exact:#e8590c;--ok:#15803d}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--card:#18202a;--ink:#e6ebf1;--mute:#9aa7b6;--line:#2b3644;--sim:#6ea0ff;--exact:#ff9a5c;--ok:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:1.7rem;margin:0 0 4px}
+h2{font-size:1.05rem;margin:0 0 8px}
+.sub{color:var(--mute);margin:0 0 20px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+label{display:block;font-weight:600;font-size:.9rem;margin-bottom:4px}
+input[type=number],select{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=range]{width:100%}
+.val{color:var(--mute);font-weight:400}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat b{display:block;font-size:1.35rem}
+.stat span{color:var(--mute);font-size:.85rem}
+.stat small{display:block;color:var(--mute)}
+.chart{position:relative;height:300px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+@media (max-width:480px){.grid2{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+p.note{color:var(--mute);font-size:.88rem;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>1D Motion Simulator</h1>
+<p class="sub">A ball is thrown straight up. Change the inputs to see the simulated (Euler) motion next to the exact answer.</p>
+
+<section class="panel" id="team">
+  <h2>Computational Physics SLA (Stage 3): Python Simulation of 1D Motion</h2>
+  <p class="note" style="margin:0 0 8px">Branch: Electronic and Computer Science (ECS) – 2 / B &nbsp;|&nbsp; Shah &amp; Anchor Kutchhi Engineering College</p>
+  <div style="overflow-x:auto"><table>
+    <tr><th>Name</th><th>PRN</th><th>Roll No.</th></tr>
+    <tr><td>Sanvi Manjrekar</td><td>126BTEC1050</td><td>54</td></tr>
+    <tr><td>Shreshtha Mishra</td><td>126BTEC1157</td><td>56</td></tr>
+    <tr><td>Krutayan Pandey</td><td>126BTEC1031</td><td>57</td></tr>
+    <tr><td>Sachpreet Singh</td><td>126BTEC1145</td><td>59</td></tr>
+  </table></div>
+</section>
+
+<section class="panel controls">
+  <div><label for="u">Launch speed u: <span class="val" id="uv">20 m/s</span></label>
+    <input type="range" id="u" min="1" max="50" step="1" value="20"></div>
+  <div><label for="dt">Time step dt: <span class="val" id="dtv">0.01 s</span></label>
+    <input type="range" id="dt" min="0.001" max="0.2" step="0.001" value="0.01"></div>
+  <div><label for="gp">Gravity</label>
+    <select id="gp">
+      <option value="9.8">Earth (9.8 m/s²)</option>
+      <option value="1.62">Moon (1.62 m/s²)</option>
+      <option value="3.71">Mars (3.71 m/s²)</option>
+      <option value="24.79">Jupiter (24.79 m/s²)</option>
+      <option value="custom">Custom…</option>
+    </select></div>
+  <div><label for="g">g value (m/s²)</label><input type="number" id="g" value="9.8" min="0.1" step="0.1"></div>
+</section>
+
+<section class="panel stats" id="stats"></section>
+
+<div class="grid2">
+  <section class="panel"><h2>Position vs time</h2><div class="chart"><canvas id="c1"></canvas></div></section>
+  <section class="panel"><h2>Velocity vs time</h2><div class="chart"><canvas id="c2"></canvas></div></section>
+</div>
+
+<section class="panel"><h2>Compare launch speeds (10, 20, 30 m/s)</h2>
+  <div class="chart"><canvas id="c3"></canvas></div>
+  <p class="note">Uses the current g and dt. Doubling u doubles the flight time and quadruples the maximum height.</p>
+</section>
+
+<section class="panel"><h2>Error vs time step (current u and g)</h2>
+  <div class="chart"><canvas id="c4"></canvas></div>
+  <table id="tbl"></table>
+  <p class="note">Smaller dt gives a smaller error but needs more steps. The Euler method overestimates height because it uses the velocity at the start of each step.</p>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// Same Euler loop as the SLA-1 program
+function simulate(u,g,dt){
+  let t=0,y=0,v=u,T=[t],Y=[y],V=[v];
+  while(true){
+    const yn=y+v*dt;
+    if(yn<0)break;
+    y=yn;v=v-g*dt;t=t+dt;
+    T.push(t);Y.push(y);V.push(v);
+  }
+  return {T,Y,V,t,vEnd:v,H:Math.max(...Y)};
+}
+const pts=(x,y)=>x.map((a,i)=>({x:a,y:y[i]}));
+function exact(u,g,n=200){
+  const Tf=2*u/g,T=[],Y=[],V=[];
+  for(let i=0;i<=n;i++){const t=Tf*i/n;T.push(t);Y.push(u*t-0.5*g*t*t);V.push(u-g*t);}
+  return {T,Y,V};
+}
+const fmt=(x,d=2)=>Number(x).toFixed(d);
+
+function baseOpts(xl,yl,extra={}){
+  const tc=css('--mute'),gc=css('--line');
+  return {responsive:true,maintainAspectRatio:false,animation:false,parsing:false,
+    plugins:{legend:{labels:{color:tc}}},
+    scales:{
+      x:{type:'linear',title:{display:true,text:xl,color:tc},ticks:{color:tc},grid:{color:gc},...(extra.x||{})},
+      y:{type:'linear',title:{display:true,text:yl,color:tc},ticks:{color:tc},grid:{color:gc},...(extra.y||{})}}};
+}
+const mk=(id,o)=>new Chart($(id),{type:'line',data:{datasets:[]},options:o});
+const charts={};
+function build(){
+  Object.values(charts).forEach(c=>c.destroy());
+  charts.c1=mk('c1',baseOpts('Time (s)','Position (m)'));
+  charts.c2=mk('c2',baseOpts('Time (s)','Velocity (m/s)'));
+  charts.c3=mk('c3',baseOpts('Time (s)','Position (m)'));
+  charts.c4=mk('c4',baseOpts('dt (s)','Error (m or s)',{x:{type:'logarithmic'},y:{type:'logarithmic'}}));
+}
+const ds=(label,data,color,dash)=>({label,data,borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:0,borderDash:dash||[],tension:0});
+
+function update(){
+  const u=+$('u').value,dt=+$('dt').value,g=Math.max(0.1,+$('g').value||9.8);
+  $('uv').textContent=u+' m/s';$('dtv').textContent=dt+' s';
+  const s=simulate(u,g,dt),e=exact(u,g),Hx=u*u/(2*g),Tx=2*u/g;
+  const sim=css('--sim'),ex=css('--exact');
+
+  $('stats').innerHTML=
+   `<div class="stat"><span>Max height</span><b>${fmt(s.H)} m</b><small>exact ${fmt(Hx)} m</small></div>
+    <div class="stat"><span>Time of flight</span><b>${fmt(s.t)} s</b><small>exact ${fmt(Tx)} s</small></div>
+    <div class="stat"><span>Landing velocity</span><b>${fmt(s.vEnd)} m/s</b><small>exact ${fmt(-u)} m/s</small></div>
+    <div class="stat"><span>Steps taken</span><b>${s.T.length-1}</b><small>height error ${fmt(Math.abs(s.H-Hx),3)} m</small></div>`;
+
+  charts.c1.data.datasets=[ds('Simulated',pts(s.T,s.Y),sim),ds('Exact',pts(e.T,e.Y),ex,[6,4])];
+  charts.c2.data.datasets=[ds('Simulated',pts(s.T,s.V),sim),ds('Exact',pts(e.T,e.V),ex,[6,4])];
+
+  const cols=['#2563eb','#e8590c','#15803d'];
+  charts.c3.data.datasets=[10,20,30].map((uu,i)=>{const r=simulate(uu,g,dt);return ds(uu+' m/s',pts(r.T,r.Y),cols[i]);});
+
+  const dts=[0.1,0.05,0.01,0.005,0.001],he=[],te=[];let rows='<tr><th>dt (s)</th><th>Steps</th><th>Sim. H (m)</th><th>Height error (m)</th><th>Time error (s)</th></tr>';
+  dts.forEach(d=>{const r=simulate(u,g,d),a=Math.abs(r.H-Hx),b=Math.abs(r.t-Tx);
+    he.push({x:d,y:Math.max(a,1e-6)});te.push({x:d,y:Math.max(b,1e-6)});
+    rows+=`<tr><td>${d}</td><td>${r.T.length-1}</td><td>${fmt(r.H,3)}</td><td>${fmt(a,3)}</td><td>${fmt(b,3)}</td></tr>`;});
+  $('tbl').innerHTML=rows;
+  charts.c4.data.datasets=[{...ds('Max height error',he,sim),pointRadius:4},{...ds('Flight time error',te,ex),pointRadius:4}];
+  Object.values(charts).forEach(c=>c.update());
+}
+
+$('gp').addEventListener('change',()=>{if($('gp').value!=='custom')$('g').value=$('gp').value;update();});
+$('g').addEventListener('input',()=>{$('gp').value='custom';update();});
+['u','dt'].forEach(id=>$(id).addEventListener('input',update));
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{build();update();});
+build();update();
+</script>
+</body>
+</html>
